@@ -1,0 +1,546 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>OPAN ADVENTURE</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#101923;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+ user-select:none;touch-action:manipulation;
+}
+header{padding:12px}
+h1{margin:5px;color:#8affad;font-size:25px}
+header p{margin:5px;color:#bdcbd2;font-size:12px}
+.game{
+ width:96%;max-width:800px;margin:auto;
+ position:relative;
+}
+canvas{
+ width:100%;display:block;
+ border:3px solid #8affad;border-radius:10px;
+ background:#315b39;
+ image-rendering:pixelated;
+}
+.hud{
+ display:flex;justify-content:space-around;
+ flex-wrap:wrap;gap:7px;
+ padding:10px;font-weight:bold;font-size:13px;
+}
+.hud span{background:#263b47;padding:8px 11px;border-radius:8px}
+.controls{
+ display:flex;justify-content:space-between;
+ align-items:center;max-width:600px;
+ margin:12px auto;padding:0 12px;gap:12px;
+}
+.pad{
+ display:grid;grid-template-columns:repeat(3,48px);
+ grid-template-rows:repeat(2,45px);gap:4px;
+}
+button{
+ border:2px solid #8affad;
+ background:#245e49;color:white;
+ border-radius:11px;font-weight:bold;
+ touch-action:none;
+}
+.pad button{font-size:20px}
+.pad .empty{visibility:hidden}
+.actions{display:flex;flex-direction:column;gap:10px}
+.actions button{padding:15px 17px;font-size:14px}
+#attack{background:#a33d42;border-color:#ff9b9b}
+#restart{background:#345c8d}
+#message{min-height:20px;color:#ffe18a;font-size:13px}
+.overlay{
+ position:absolute;inset:3px;
+ display:flex;flex-direction:column;
+ align-items:center;justify-content:center;
+ padding:20px;background:#101923eF;
+ border-radius:8px;z-index:2;
+}
+.overlay h2{color:#8affad;font-size:28px}
+.overlay p{line-height:1.6;color:#e2eaf0}
+.overlay button{
+ padding:14px 28px;font-size:17px;
+ margin-top:10px;
+}
+.hidden{display:none!important}
+footer{font-size:11px;color:#8499a4;padding:10px}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>⚔ OPAN ADVENTURE</h1>
+<p>Explore • Fight • Collect • Survive</p>
+</header>
+
+<div class="hud">
+<span>❤️ <b id="health">3</b></span>
+<span>💎 <b id="score">0</b></span>
+<span>⭐ LEVEL <b id="level">1</b></span>
+<span>🏆 BEST <b id="best">0</b></span>
+</div>
+
+<div class="game">
+
+<canvas id="game" width="800" height="520"></canvas>
+
+<div class="overlay" id="startScreen">
+<h2>OPAN ADVENTURE</h2>
+<p>
+Petualangan menantimu!<br>
+Kumpulkan kristal, kalahkan monster,<br>
+dan temukan portal menuju level berikutnya.
+</p>
+<button id="start">▶ MULAI PETUALANGAN</button>
+</div>
+
+<div class="overlay hidden" id="endScreen">
+<h2 id="endTitle">GAME OVER</h2>
+<p id="endText"></p>
+<button id="playAgain">🔄 MAIN LAGI</button>
+</div>
+
+</div>
+
+<div class="controls">
+<div class="pad">
+<button class="empty"> </button>
+<button data-key="up">⬆</button>
+<button class="empty"> </button>
+<button data-key="left">⬅</button>
+<button data-key="down">⬇</button>
+<button data-key="right">➡</button>
+</div>
+
+<div class="actions">
+<button id="attack">⚔ SERANG</button>
+<button id="restart">🔄 ULANG</button>
+</div>
+</div>
+
+<p id="message">Kumpulkan kristal dan hindari serangan monster!</p>
+
+<footer>
+OPAN ADVENTURE • Pixel Adventure Game
+</footer>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+const $=id=>document.getElementById(id);
+
+let player, enemies, crystals, keys={};
+let level=1,score=0,health=3;
+let running=false,gameOver=false;
+let facing="right";
+let attackCooldown=0;
+let attackEffect=0;
+let hurtTimer=0;
+let portal=null;
+let best=0;
+
+try{
+ best=Number(localStorage.getItem("opanBest")||0);
+}catch(e){best=0}
+
+$("best").textContent=best;
+
+function makeLevel(){
+ player={x:80,y:260,w:24,h:30,speed:3.2};
+ enemies=[];
+ crystals=[];
+ portal=null;
+
+ for(let i=0;i<5;i++){
+  crystals.push({
+   x:180+(i%3)*210,
+   y:100+Math.floor(i/3)*240,
+   taken:false
+  });
+ }
+
+ let count=level+2;
+
+ for(let i=0;i<count;i++){
+  enemies.push({
+   x:250+(i%4)*130,
+   y:110+Math.floor(i/4)*240,
+   hp:level>=3?2:1,
+   maxHp:level>=3?2:1,
+   boss:false,
+   size:26
+  });
+ }
+
+ if(level%3===0){
+  enemies.push({
+   x:650,y:250,
+   hp:8,maxHp:8,
+   boss:true,size:48
+  });
+ }
+
+ updateHUD();
+}
+
+function updateHUD(){
+ $("health").textContent=health;
+ $("score").textContent=score;
+ $("level").textContent=level;
+ $("best").textContent=best;
+}
+
+function startGame(){
+ level=1;
+ score=0;
+ health=3;
+ running=true;
+ gameOver=false;
+ keys={};
+ attackCooldown=0;
+ makeLevel();
+ $("startScreen").classList.add("hidden");
+ $("endScreen").classList.add("hidden");
+ $("message").textContent="Petualangan dimulai!";
+}
+
+function nextLevel(){
+ level++;
+ makeLevel();
+ $("message").textContent="🌟 LEVEL "+level+" DIMULAI!";
+}
+
+function endGame(win){
+ running=false;
+ gameOver=true;
+ $("endScreen").classList.remove("hidden");
+
+ if(win){
+  $("endTitle").textContent="🏆 PETUALANGAN SELESAI!";
+  $("endText").textContent="Hebat! Kamu berhasil menaklukkan 10 level. Skor: "+score;
+ }else{
+  $("endTitle").textContent="💀 GAME OVER";
+  $("endText").textContent="Petualangan berakhir di level "+level+". Skor: "+score;
+ }
+
+ $("playAgain").textContent="🔄 MAIN LAGI";
+}
+
+function saveBest(){
+ if(score>best){
+  best=score;
+  try{localStorage.setItem("opanBest",best)}catch(e){}
+ }
+ updateHUD();
+}
+
+function movePlayer(){
+ if(keys.up){player.y-=player.speed;facing="up"}
+ if(keys.down){player.y+=player.speed;facing="down"}
+ if(keys.left){player.x-=player.speed;facing="left"}
+ if(keys.right){player.x+=player.speed;facing="right"}
+
+ player.x=Math.max(10,Math.min(766,player.x));
+ player.y=Math.max(10,Math.min(480,player.y));
+}
+
+function attack(){
+ if(!running||attackCooldown>0)return;
+
+ attackCooldown=22;
+ attackEffect=10;
+
+ let hit=false;
+
+ enemies.forEach(e=>{
+  let dx=(e.x+e.size/2)-(player.x+12);
+  let dy=(e.y+e.size/2)-(player.y+15);
+  let dist=Math.hypot(dx,dy);
+
+  let direction=
+   facing==="right"?dx>0:
+   facing==="left"?dx<0:
+   facing==="up"?dy<0:dy>0;
+
+  if(dist<85&&direction){
+   e.hp--;
+   hit=true;
+
+   if(e.hp<=0){
+    e.dead=true;
+    score+=e.boss?10:2;
+    $("message").textContent=e.boss?
+     "👑 BOSS BERHASIL DIKALAHKAN!":
+     "⚔ MONSTER DIKALAHKAN!";
+   }else{
+    $("message").textContent="💥 Serangan mengenai monster!";
+   }
+  }
+ });
+
+ enemies=enemies.filter(e=>!e.dead);
+
+ if(!hit){
+  $("message").textContent="Serangan meleset! Dekati monster.";
+ }
+
+ saveBest();
+}
+
+function update(){
+ if(!running)return;
+
+ movePlayer();
+
+ if(attackCooldown>0)attackCooldown--;
+ if(attackEffect>0)attackEffect--;
+ if(hurtTimer>0)hurtTimer--;
+
+ // Monster mengejar pemain
+ enemies.forEach(e=>{
+  let dx=player.x-e.x;
+  let dy=player.y-e.y;
+  let dist=Math.hypot(dx,dy);
+
+  if(dist>0){
+   let speed=e.boss?0.9:0.65+level*0.08;
+   e.x+=(dx/dist)*speed;
+   e.y+=(dy/dist)*speed;
+  }
+
+  if(dist<30&&hurtTimer<=0){
+   health--;
+   hurtTimer=65;
+   $("message").textContent="💔 Kamu terkena serangan monster!";
+   updateHUD();
+
+   if(health<=0){
+    saveBest();
+    endGame(false);
+   }
+  }
+ });
+
+ // Ambil kristal
+ crystals.forEach(c=>{
+  if(!c.taken&&Math.hypot(
+   player.x+12-c.x,player.y+15-c.y
+  )<27){
+   c.taken=true;
+   score+=5;
+   $("message").textContent="💎 Kristal berhasil dikumpulkan!";
+   saveBest();
+  }
+ });
+
+ let collected=crystals.every(c=>c.taken);
+ let bossAlive=enemies.some(e=>e.boss);
+
+ // Portal muncul setelah kristal dan boss selesai
+ if(collected&&!bossAlive&&!portal){
+  portal={x:735,y:255};
+  $("message").textContent="🌀 Portal terbuka! Masuk ke portal!";
+ }
+
+ if(portal&&Math.hypot(
+  player.x+12-portal.x,
+  player.y+15-portal.y
+ )<35){
+  if(level>=10){
+   saveBest();
+   endGame(true);
+  }else{
+   nextLevel();
+  }
+ }
+}
+
+// Gambar dunia
+function draw(){
+ ctx.clearRect(0,0,800,520);
+
+ let dungeon=level%2===0;
+
+ ctx.fillStyle=dungeon?"#39364e":"#477b43";
+ ctx.fillRect(0,0,800,520);
+
+ // Pola lantai
+ for(let x=0;x<800;x+=40){
+  for(let y=0;y<520;y+=40){
+   ctx.fillStyle=(x+y)%80===0?
+    (dungeon?"#46415d":"#416f3d"):
+    (dungeon?"#3e3a53":"#4c8248");
+   ctx.fillRect(x,y,20,20);
+  }
+ }
+
+ // Hiasan dunia
+ for(let i=0;i<9;i++){
+  let x=(i*97+25)%770;
+  let y=(i*73+25)%480;
+
+  if(dungeon){
+   ctx.fillStyle="#77708b";
+   ctx.fillRect(x,y,25,28);
+   ctx.fillStyle="#aaa1c1";
+   ctx.fillRect(x+4,y+4,17,5);
+  }else{
+   ctx.fillStyle="#68452e";
+   ctx.fillRect(x+10,y+12,10,20);
+   ctx.fillStyle="#285d36";
+   ctx.fillRect(x,y,30,22);
+   ctx.fillStyle="#387b42";
+   ctx.fillRect(x+5,y-5,20,18);
+  }
+ }
+
+ // Kristal
+ crystals.forEach(c=>{
+  if(c.taken)return;
+  ctx.fillStyle="#62edff";
+  ctx.beginPath();
+  ctx.moveTo(c.x,c.y-13);
+  ctx.lineTo(c.x+11,c.y);
+  ctx.lineTo(c.x,c.y+13);
+  ctx.lineTo(c.x-11,c.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle="white";
+  ctx.fillRect(c.x-2,c.y-7,3,7);
+ });
+
+ // Portal
+ if(portal){
+  ctx.fillStyle="#b66aff";
+  ctx.beginPath();
+  ctx.ellipse(portal.x,portal.y,17,29,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle="#d7a9ff";
+  ctx.beginPath();
+  ctx.ellipse(portal.x,portal.y,9,20,0,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ // Monster
+ enemies.forEach(e=>{
+  let s=e.size;
+  ctx.fillStyle=e.boss?"#6526a4":"#a63850";
+  ctx.fillRect(e.x,e.y,s,s-3);
+  ctx.fillStyle="#fff";
+  ctx.fillRect(e.x+5,e.y+7,6,6);
+  ctx.fillRect(e.x+s-11,e.y+7,6,6);
+  ctx.fillStyle="#20202b";
+  ctx.fillRect(e.x+7,e.y+9,3,3);
+  ctx.fillRect(e.x+s-9,e.y+9,3,3);
+
+  if(e.boss){
+   ctx.fillStyle="#ffcf4c";
+   ctx.fillRect(e.x+10,e.y-9,27,6);
+  }
+
+  // Bar HP monster
+  ctx.fillStyle="#222";
+  ctx.fillRect(e.x,e.y-7,s,4);
+  ctx.fillStyle="#ff5555";
+  ctx.fillRect(e.x,e.y-7,s*(e.hp/e.maxHp),4);
+ });
+
+ // Pemain
+ ctx.fillStyle=hurtTimer>0&&hurtTimer%8<4?"white":"#f2bd78";
+ ctx.fillRect(player.x,player.y,24,30);
+ ctx.fillStyle="#315caa";
+ ctx.fillRect(player.x,player.y+15,24,15);
+ ctx.fillStyle="#222";
+ ctx.fillRect(player.x+5,player.y+8,4,4);
+ ctx.fillRect(player.x+16,player.y+8,4,4);
+
+ // Pedang saat menyerang
+ if(attackEffect>0){
+  ctx.save();
+  ctx.translate(player.x+12,player.y+15);
+  let angle={right:0,left:Math.PI,up:-Math.PI/2,down:Math.PI/2}[facing];
+  ctx.rotate(angle);
+  ctx.fillStyle="#fff4a3";
+  ctx.fillRect(12,-4,34,8);
+  ctx.fillStyle="#b9e8ff";
+  ctx.fillRect(18,-2,27,4);
+  ctx.restore();
+ }
+
+ // Petunjuk
+ ctx.fillStyle="white";
+ ctx.font="14px Arial";
+ ctx.fillText("LEVEL "+level,15,25);
+ ctx.fillText("KRISTAL "+crystals.filter(c=>!c.taken).length+" TERSISA",15,45);
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+
+// Keyboard
+const keyMap={
+ ArrowUp:"up",w:"up",
+ ArrowDown:"down",s:"down",
+ ArrowLeft:"left",a:"left",
+ ArrowRight:"right",d:"right"
+};
+
+document.addEventListener("keydown",e=>{
+ if(keyMap[e.key]){
+  keys[keyMap[e.key]]=true;
+  e.preventDefault();
+ }
+ if(e.code==="Space"){
+  attack();
+  e.preventDefault();
+ }
+});
+
+document.addEventListener("keyup",e=>{
+ if(keyMap[e.key]){
+  keys[keyMap[e.key]]=false;
+ }
+});
+
+// Tombol HP
+document.querySelectorAll("[data-key]").forEach(btn=>{
+ let dir=btn.dataset.key;
+
+ btn.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  keys[dir]=true;
+ });
+
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>{
+  btn.addEventListener(ev,()=>{
+   keys[dir]=false;
+  });
+ });
+});
+
+$("attack").addEventListener("pointerdown",e=>{
+ e.preventDefault();
+ attack();
+});
+
+$("start").onclick=startGame;
+$("playAgain").onclick=startGame;
+$("restart").onclick=startGame;
+
+// Jalankan layar
+makeLevel();
+running=false;
+loop();
+</script>
+</body>
+</html>
